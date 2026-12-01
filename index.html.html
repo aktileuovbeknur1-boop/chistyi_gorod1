@@ -1,0 +1,1787 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2E8B57">
+<script>
+/* Тему ставим сразу, ещё до показа страницы, — чтобы не мигала светлая. Берём сохранённую, а если её нет — как в телефоне. */
+try {
+  var th = localStorage.getItem("chisty_gorod_theme");
+  if (th !== "dark" && th !== "light") th = (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", th);
+} catch (e) {}
+</script>
+<title>Чистый город</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+/* СТИЛИ (CSS) — отвечают только за внешний вид. Цвета лежат в переменных (--green, --orange ...) вверху: поменяешь там — изменится везде. */
+  :root {
+    --green: #2E8B57; --dark: #1F6B43; --bg: #EAF6EE; --text: #183D2C;
+    --muted: #536E5E; --orange: #E65100; --red: #B3402A; --line: #A8DDBB;
+    --card: #fff; --accent: #1F6B43;
+  }
+  /* ТЁМНАЯ ТЕМА: те же переменные, но с другими цветами. Включается, когда у <html> стоит data-theme="dark". */
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #101A14; --text: #E3F1E8; --muted: #9FB8A8; --line: #2C4A39;
+    --card: #1A2A21; --accent: #6FD49A; --green: #2F7D52; --dark: #25663F;
+    --orange: #FF8A3D; --red: #E0664F;
+  }
+  [data-theme="dark"] .banner svg, [data-theme="dark"] .banner img { filter: brightness(.82); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  header {
+    background: var(--green); color: #fff; text-align: center;
+    font-weight: 700; letter-spacing: .5px; text-transform: uppercase; padding: 14px; font-size: 18px;
+  }
+  main { max-width: 520px; margin: 0 auto; padding: 10px; }
+  .form { display: grid; gap: 8px; }
+  select, input[type=text], button {
+    font: inherit; border-radius: 8px; border: 1px solid var(--line);
+    padding: 11px 12px; width: 100%; background: var(--card); color: var(--text);
+  }
+  button {
+    background: var(--green); color: #fff; border: 0; font-weight: 700;
+    font-size: 14px; cursor: pointer;
+  }
+  button:active { background: var(--dark); }
+  button.send { background: var(--dark); font-size: 16px; }
+  button.gray { background: #546E7A; }
+  button.red { background: var(--red); }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .note { font-size: 14px; color: var(--muted); min-height: 1.2em; }
+  .preview { max-height: 140px; max-width: 100%; border-radius: 8px; display: none; }
+  .stats { font-weight: 700; font-size: 14px; margin: 14px 0 6px; }
+  .list { display: grid; gap: 8px; margin-top: 8px; }
+  .card {
+    background: var(--card); border-radius: 10px; padding: 8px;
+    display: grid; grid-template-columns: 84px 1fr 86px; gap: 8px;
+    align-items: center; border: 1px solid var(--line);
+  }
+  .thumb {
+    width: 84px; height: 84px; object-fit: cover; border-radius: 8px;
+    background: var(--bg); color: var(--muted); font-size: 12px;
+    display: flex; align-items: center; justify-content: center; text-align: center;
+  }
+  .info { font-size: 13px; overflow-wrap: anywhere; }
+  .info .desc { color: var(--muted); }
+  .info .meta { font-size: 12px; margin-top: 2px; }
+  .st-sent { color: var(--orange); font-weight: 700; }
+  .st-clean { color: var(--accent); font-weight: 700; }
+  .helpers { font-size: 12px; margin-top: 2px; color: var(--accent); font-weight: 700; overflow-wrap: anywhere; }
+  button.help { background: var(--orange); }
+  .act { display: grid; gap: 5px; }
+  .act button { padding: 9px 4px; font-size: 13px; }
+  .empty { text-align: center; color: var(--muted); padding: 20px; }
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.85); z-index: 20;
+    display: flex; align-items: center; justify-content: center; padding: 10px;
+  }
+  .overlay img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+  .toast {
+    position: fixed; left: 12px; right: 12px; bottom: 18px; z-index: 30;
+    background: var(--dark); color: #fff; padding: 12px 14px; border-radius: 10px;
+    max-width: 496px; margin: 0 auto; box-shadow: 0 4px 14px rgba(0,0,0,.3);
+  }
+  .toast b { display: block; margin-bottom: 2px; }
+  .rolebar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; margin-bottom: 10px; font-size: 14px; font-weight: 700;
+  }
+  .rolebar button { width: auto; padding: 8px 10px; }
+  @media(max-width:430px){.rolebar{align-items:flex-start;flex-direction:column}.rolebar>div{width:100%;flex-wrap:wrap}.rolebar button{flex:1}}
+  .profile-modal{max-height:90vh;overflow:auto}
+  .profile-avatar-big{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;background:var(--bg);border:2px solid var(--line);font-size:42px;margin:0 auto 8px}
+  .profile-account{text-align:center;font-weight:700;font-size:18px}
+  .profile-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .profile-grid { display:grid; gap:8px; }
+  .profile-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .profile-stat { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 5px; text-align:center; font-size:12px; }
+  .profile-stat b { display:block; font-size:20px; color:var(--accent); }
+  .pickbox {
+    background: var(--card); border-radius: 12px; padding: 10px; width: 100%;
+    max-width: 520px; display: grid; gap: 8px;
+  }
+  .pickmap { height: 55vh; min-height: 260px; border-radius: 8px; position: relative; z-index: 0; }
+  .pickmap .locbtn {
+    width: auto; margin: 10px 10px 0 0; padding: 9px 13px; font-size: 14px;
+    background: var(--card); color: var(--text); border: 1px solid var(--line);
+    box-shadow: 0 1px 6px rgba(0,0,0,.45);
+  }
+  .tmbox {
+    background: var(--card); border-radius: 12px; padding: 10px; width: 100%;
+    max-width: 520px; display: grid; gap: 8px;
+  }
+  .tmfilter { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tmfilter button {
+    width: auto; padding: 6px 12px; font-size: 13px;
+    background: var(--card); color: var(--text); border: 1px solid var(--line);
+  }
+  .tmfilter button.on { background: var(--green); color: #fff; border-color: var(--green); }
+  .tmmap { height: 60vh; min-height: 280px; border-radius: 8px; position: relative; z-index: 0; }
+  .pin {
+    width: 42px; height: 42px; border-radius: 50%; border: 3px solid var(--orange);
+    background: #fff center / cover no-repeat; box-shadow: 0 1px 5px rgba(0,0,0,.5);
+    display: flex; align-items: center; justify-content: center; font-size: 20px;
+  }
+  .pin.clean { border-color: var(--green); }
+  .tmpop { width: 200px; font-size: 13px; color: #183D2C; }
+  .tmpop img { width: 100%; max-height: 130px; object-fit: cover; border-radius: 6px; cursor: pointer; display: block; margin-bottom: 4px; }
+  .banner { border-radius: 12px; overflow: hidden; background: #e6f4ea; margin-bottom: 10px; }
+  .banner img, .banner svg { width: 100%; display: block; height: auto; }
+  .banner img { max-height: 230px; object-fit: cover; }
+  .banner-cap { text-align: center; font-weight: 700; color: var(--accent); padding: 6px 10px 10px; font-size: 14px; }
+  .langbar { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
+  .langbar button {
+    width: auto; padding: 6px 12px; font-size: 13px;
+    background: var(--card); color: var(--text); border: 1px solid var(--line);
+  }
+  .langbar #themeBtn { margin-right: auto; }
+  .langbar button.on { background: var(--green); color: #fff; border-color: var(--green); }
+  .panel {
+    display: none; background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px; margin-bottom: 10px;
+  }
+  .panel h3 { margin: 0 0 6px; font-size: 15px; }
+  .admin-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 0; border-top: 1px solid var(--bg); font-size: 14px;
+  }
+  .admin-row button { width: auto; padding: 6px 12px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .card.noact { grid-template-columns: 84px 1fr; }
+  .modal {
+    background: var(--card); border-radius: 12px; padding: 16px; width: 100%;
+    max-width: 360px; display: grid; gap: 8px;
+  }
+  .modal h3 { margin: 0; }
+  .modal label { font-size: 13px; color: var(--muted); }
+  .modal .err { color: var(--red); font-size: 14px; min-height: 1.2em; }
+  .profile-panel { display:none; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin:0 0 12px; }
+  .profile-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .profile-avatar { width:48px; height:48px; flex:0 0 48px; border-radius:50%; display:grid; place-items:center; background:var(--bg); font-size:26px; }
+  .profile-metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:10px 0; }
+  .profile-metric { background:var(--bg); border-radius:8px; padding:8px 4px; text-align:center; font-size:12px; }
+  .profile-metric b { display:block; font-size:19px; color:var(--accent); }
+  .profile-panel input { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); font:inherit; }
+  .welcome-box { max-width:390px; text-align:center; padding:22px; }
+  .welcome-logo { font-size:42px; margin-bottom:4px; }
+  .welcome-box h2 { margin:0 0 4px; }
+  .welcome-box p { margin:0 0 10px; color:var(--muted); font-size:14px; }
+  .welcome-box button { min-height:44px; }
+  .welcome-box .welcome-secondary { background:#546E7A; }
+
+  .profile-modal { width: min(520px, calc(100vw - 24px)); }
+  .profile-modal .profile-avatar-big { overflow: hidden; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+  .profile-modal .profile-grid { margin: 12px 0; }
+  .profile-modal .profile-actions button { min-height: 42px; }
+
+
+  .admin-dashboard { width:min(760px, calc(100vw - 22px)); max-height:90vh; overflow:auto; }
+  .admin-dashboard h3 { margin-top:0; }
+  .admin-dash-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0; }
+  .admin-dash-stat { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 6px; text-align:center; font-size:12px; }
+  .admin-dash-stat b { display:block; font-size:23px; color:var(--accent); }
+  .admin-dash-section { margin-top:14px; }
+  .admin-dash-list { display:grid; gap:7px; margin-top:8px; }
+  .admin-dash-item { background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:9px; display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+  .admin-dash-item .admin-dash-info { flex:1; min-width:150px; }
+  .admin-dash-item img { width:54px; height:54px; object-fit:cover; border-radius:7px; }
+  .admin-dash-actions { display:flex; gap:6px; flex-wrap:wrap; }
+  .admin-dash-actions button { padding:7px 9px; font-size:12px; }
+  @media(max-width:430px){ .admin-dash-stats { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+
+
+  .user-avatar-trigger { display:inline-flex; align-items:center; gap:7px; }
+  .user-avatar-mini { width:30px; height:30px; border-radius:50%; object-fit:cover; border:2px solid var(--line); vertical-align:middle; }
+  .avatar-picker-hint { font-size:12px; color:var(--muted); text-align:center; margin:4px 0 10px; }
+
+</style>
+</head>
+<body>
+<!-- ШАПКА с названием. data-i="title" — это ключ перевода: JS сам подставит текст на выбранном языке. -->
+<header data-i="title"></header>
+<main>
+  <!-- ПЕРЕКЛЮЧАТЕЛИ: слева — тема (светлая / тёмная), справа — три кнопки языка (data-lang — код языка: ru / en / kk). -->
+  <div class="langbar" id="langbar">
+    <button type="button" id="themeBtn"></button>
+    <button type="button" data-lang="ru">Русский</button>
+    <button type="button" data-lang="en">English</button>
+    <button type="button" data-lang="kk">Qaraqalpaqsha</button>
+  </div>
+  <!-- БАННЕР: если рядом с этим файлом лежит cleanup.jpg — покажется фото (onload прячет рисунок). Если файла нет — остаётся нарисованная картинка (SVG). -->
+  <div class="banner">
+    <img id="bannerImg" src="cleanup.jpg" alt="" style="display:none"
+         onload="this.style.display='block';document.getElementById('bannerSvg').style.display='none'">
+    <svg id="bannerSvg" viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="360" height="150" fill="#e6f4ea"/>
+      <circle cx="300" cy="28" r="16" fill="#ffd54f"/>
+      <rect y="105" width="360" height="45" fill="#9ccc8f"/>
+      <rect x="30" y="68" width="6" height="40" fill="#8d6e63"/>
+      <circle cx="33" cy="60" r="22" fill="#66bb6a"/>
+      <!-- человек 1 с мешком -->
+      <g stroke="#37474f" stroke-width="5" stroke-linecap="round">
+        <line x1="116" y1="100" x2="114" y2="124"/><line x1="124" y1="100" x2="127" y2="124"/>
+      </g>
+      <rect x="110" y="72" width="20" height="32" rx="5" fill="#1e88e5"/>
+      <circle cx="120" cy="62" r="9" fill="#f5c9a0"/>
+      <path d="M111 58 q9 -9 18 0" fill="#5d4037"/>
+      <line x1="129" y1="80" x2="150" y2="96" stroke="#f5c9a0" stroke-width="5" stroke-linecap="round"/>
+      <ellipse cx="154" cy="106" rx="11" ry="13" fill="#263238"/>
+      <path d="M150 94 q4 -6 8 0" stroke="#263238" stroke-width="3" fill="none"/>
+      <!-- человек 2 подбирает мусор -->
+      <g stroke="#37474f" stroke-width="5" stroke-linecap="round">
+        <line x1="196" y1="100" x2="192" y2="124"/><line x1="204" y1="100" x2="209" y2="124"/>
+      </g>
+      <rect x="190" y="74" width="20" height="30" rx="5" fill="#e53935" transform="rotate(12 200 90)"/>
+      <circle cx="209" cy="68" r="9" fill="#f5c9a0"/>
+      <path d="M200 64 q9 -9 18 0" fill="#212121"/>
+      <line x1="208" y1="86" x2="232" y2="104" stroke="#f5c9a0" stroke-width="5" stroke-linecap="round"/>
+      <!-- мусор -->
+      <rect x="236" y="100" width="8" height="12" rx="2" fill="#90a4ae"/>
+      <circle cx="256" cy="108" r="4" fill="#ef5350"/>
+      <rect x="266" y="104" width="12" height="6" rx="1" fill="#ffb74d" transform="rotate(-15 272 107)"/>
+      <!-- бак -->
+      <rect x="300" y="86" width="28" height="32" rx="3" fill="#43a047"/>
+      <rect x="296" y="81" width="36" height="7" rx="2" fill="#2e7d32"/>
+      <text x="314" y="108" font-size="16" fill="#fff" text-anchor="middle">♻</text>
+    </svg>
+    <div class="banner-cap" data-i="banner_cap"></div>
+  </div>
+  <!-- ПОЛОСА РОЛИ: кто ты сейчас (Гость / Админ / Владелец) и кнопка входа. -->
+  <div class="rolebar">
+    <span id="roleText">Роль: Гость</span>
+    <div style="display:flex;gap:6px"><button id="registerBtn" type="button">Регистрация</button><button id="profileBtn" type="button">Профиль</button><button id="adminDashboardBtn" type="button" style="display:none">Панель администратора</button><button id="loginBtn" type="button">Вход</button></div>
+  </div>
+  <!-- ПАНЕЛЬ АДМИНОВ: видна только владельцу (JS показывает и прячет её сам). -->
+  <div class="panel" id="adminPanel">
+    <h3 data-i="admin_mgmt"></h3>
+    <div id="adminList"></div>
+    <div class="row2">
+      <button id="addAdminBtn" type="button" data-i="add_admin"></button>
+      <button id="ownerPassBtn" type="button" class="gray" data-i="owner_pass"></button>
+    </div>
+  </div>
+  <!-- ФОРМА: тип мусора, описание, место (кнопка открывает карту), фото из галереи и кнопка «Отправить». -->
+  <div class="form">
+    <select id="type"></select>
+    <input type="text" id="desc" data-ph="desc_ph" autocomplete="off">
+    <div class="row2" style="margin-top:0">
+      <button id="geoBtn" type="button" data-i="geo_btn"></button>
+      <button id="galleryBtn" type="button" data-i="gallery_btn"></button>
+    </div>
+    <div class="note" id="geoText"></div>
+    <div class="note" id="photoText"></div>
+    <img id="preview" class="preview" alt="">
+    <button id="sendBtn" class="send" type="button" data-i="send"></button>
+    <input type="file" id="file" accept="image/*" hidden>
+  </div>
+
+  <!-- КАРТА МУСОРА: кнопка открывает большую карту со всеми местами, фото и местами уборки. -->
+  <button id="trashMapBtn" type="button" class="send" style="margin-top:12px" data-i="trashmap_btn"></button>
+  <!-- СПИСОК: счётчик, фильтр и карточки сообщений. Сами карточки создаёт JS (функция card). -->
+  <div class="stats" id="stats"></div>
+  <select id="filter"></select>
+  <div class="list" id="list"></div>
+</main>
+
+<!-- ВЕСЬ КОД САЙТА (JavaScript). Читай сверху вниз: сначала данные и переводы, потом функции, в самом конце — запуск. -->
+<script>
+(function () {
+  "use strict";
+
+  // Типы мусора. В сообщениях они хранятся по-русски, а на экране переводятся через t("ty0"), t("ty1") ...
+  var TYPES = [
+    "Мусор на улице", "Переполненный контейнер", "Грязное место в парке",
+    "Мусор в остановке", "Мусор в школе", "Мусор в детском саду", "Другое"
+  ];
+  // KEY — «название ящика» в памяти браузера (localStorage), где лежат все сообщения.
+  // MAX_SIDE — максимальный размер фото в пикселях (чтобы не забивать память).
+  var KEY = "chisty_gorod_reports";
+  var MAX_SIDE = 1000;
+
+  // ПЕРЕВОДЫ: для каждого языка свой словарь «ключ: текст».
+  // Хочешь изменить надпись — найди её ключ и поменяй. Новый язык = новый блок + кнопка в langbar.
+  var I18N = {
+    ru: {
+      title: "Чистый город", guest: "Гость", owner: "Владелец", admin: "Админ",
+      role_guest: "Роль: Гость", role_guest_noowner: "Роль: Гость (владелец не создан)",
+      login: "Вход", become_owner: "Стать владельцем", logout: "Выйти",
+      admin_mgmt: "Управление админами", add_admin: "Добавить админа", owner_pass: "Сменить пароль",
+      no_admins: "Админов пока нет.", "delete": "Удалить",
+      confirm_del_admin: "Удалить админа «{0}»?",
+      type_ph: "Выбери тип мусора",
+      ty0: "Мусор на улице", ty1: "Переполненный контейнер", ty2: "Грязное место в парке",
+      ty3: "Мусор в остановке", ty4: "Мусор в школе", ty5: "Мусор в детском саду", ty6: "Другое",
+      desc_ph: "Описание", geo_btn: "Геолокация", map_btn: "Карта", gallery_btn: "Галерея",
+      geo_none: "Геолокация не определена", geo_wait: "Определяю…",
+      geo_https: "Нужен защищённый адрес (https://)", geo_unsup: "Геолокация не поддерживается",
+      m: "м",
+      photo_none: "Фото не выбрано", photo_sel: "Фото выбрано: {0}", photo_alt: "Выбранное фото",
+      send: "Отправить",
+      stats: "Всего: {0}  |  Отправлено: {1}  |  Убрано: {2}",
+      f_all: "Все", st_sent: "Отправлено", st_done: "Убрано",
+      no_photo: "нет фото", photo: "Фото", empty: "Пока здесь пусто", no_desc: "Без описания",
+      help_btn: "Помогу убрать",
+      helpers: "🤝 Помогают убрать ({0}): {1}",
+      volunteer_title: "Помочь убрать мусор", volunteer_label: "Как тебя записать?", volunteer_ok: "Помогу!",
+      enter_name: "Введи имя.", name_long: "Имя — не длиннее 20 символов.",
+      dup_helper_t: "Ты уже в списке", dup_helper: "Ты уже записан(а) помогать на этом месте.",
+      thanks_t: "Спасибо за помощь!", thanks: "{0}, ты записан(а) убирать это место. Возьми перчатки и мешок!",
+      cancel: "Отмена",
+      save_fail_t: "Нет места", save_fail: "Память браузера заполнена. Удали старые сообщения.",
+      no_access_t: "Нет доступа", no_access: "Открой страницу по адресу, который начинается с https://",
+      geo_denied: "Доступ запрещён. Разреши геолокацию для этого сайта в настройках браузера.",
+      geo_unavail: "Местоположение недоступно. Включи GPS.",
+      geo_timeout: "GPS не успел поймать сигнал. Выйди на открытое место и повтори.",
+      geo_fail: "Не удалось определить геолокацию",
+      no_geo_t: "Нет геолокации",
+      need_geo_map: "Сначала нажми «Геолокация».",
+      need_geo_send: "Сначала нажми «Геолокация», чтобы указать место.",
+      error_t: "Ошибка", photo_fail: "Не удалось открыть это фото. Выбери другое.",
+      no_type_t: "Нет типа", no_type: "Выбери тип мусора.",
+      sent_t: "Появился мусор", sent_msg: "Сообщение сохранено. Спасибо за заботу о чистоте!",
+      no_rights_t: "Нет прав", no_rights: "Это может делать только админ или владелец.",
+      already_t: "Уже убрано", already: "Это сообщение уже отмечено как убранное.",
+      cleaned_t: "Мусор убран", cleaned: "Спасибо, что город стал чище!",
+      confirm_del: "Удалить выбранное сообщение?",
+      auth_fail: "Не удалось сохранить настройки доступа.",
+      min_pass: "Пароль — минимум 4 символа.", pass_mismatch: "Пароли не совпадают.",
+      setup_title: "Создай пароль владельца", new_pass: "Новый пароль", repeat_pass: "Повтори пароль",
+      create: "Создать", you_owner_t: "Ты владелец", you_owner: "Теперь можно добавлять админов.",
+      login_title: "Вход", who: "Кто входит", password: "Пароль", enter: "Войти",
+      user_nf: "Пользователь не найден.", bad_pass: "Неверный пароль.",
+      logged_t: "Вход выполнен", logged: "Ты вошёл как: {0}",
+      new_admin: "Новый админ", admin_name: "Имя админа", add: "Добавить",
+      name_taken: "Это имя занято.", admin_exists: "Админ с таким именем уже есть.",
+      admin_added_t: "Админ добавлен", admin_added: "{0} теперь может отмечать и удалять сообщения.",
+      chpass_title: "Смена пароля владельца", cur_pass: "Текущий пароль",
+      repeat_new: "Повтори новый пароль", change: "Сменить", cur_wrong: "Текущий пароль неверный.",
+      done_t: "Готово", pass_changed: "Пароль владельца изменён.",
+      trashmap_btn: "🗺️ Карта мусора", tm_title: "Карта мусора", tm_trash: "Мусор", tm_cleaned: "Места уборки",
+      tm_empty: "На карте пока нет мест с таким статусом.", tm_close: "Закрыть",
+      tm_nomap: "Карта не загрузилась. Проверь интернет.",
+      theme_light: "Светлая", theme_dark: "Тёмная",
+      banner_cap: "Вместе сделаем город чище!",
+      pick_title: "Выбери место на карте", pick_hint: "Нажми на карту или перетащи метку.",
+      my_loc: "Где я", pick_ok: "Выбрать", pick_none: "Сначала нажми на карту, чтобы поставить метку.",
+      map_fail_t: "Нет карты", map_fail: "Карта не загрузилась. Проверь интернет. Определяю по GPS."
+    },
+    en: {
+      title: "Clean City", guest: "Guest", owner: "Owner", admin: "Admin",
+      role_guest: "Role: Guest", role_guest_noowner: "Role: Guest (no owner created)",
+      login: "Log in", become_owner: "Become owner", logout: "Log out",
+      admin_mgmt: "Manage admins", add_admin: "Add admin", owner_pass: "Change password",
+      no_admins: "No admins yet.", "delete": "Delete",
+      confirm_del_admin: "Delete admin “{0}”?",
+      type_ph: "Choose trash type",
+      ty0: "Litter on the street", ty1: "Overflowing bin", ty2: "Dirty place in the park",
+      ty3: "Trash at a bus stop", ty4: "Trash at school", ty5: "Trash at kindergarten", ty6: "Other",
+      desc_ph: "Description", geo_btn: "Location", map_btn: "Map", gallery_btn: "Gallery",
+      geo_none: "Location not detected", geo_wait: "Detecting…",
+      geo_https: "A secure address (https://) is required", geo_unsup: "Location is not supported",
+      m: "m",
+      photo_none: "No photo selected", photo_sel: "Photo selected: {0}", photo_alt: "Selected photo",
+      send: "Send",
+      stats: "Total: {0}  |  Sent: {1}  |  Cleaned: {2}",
+      f_all: "All", st_sent: "Sent", st_done: "Cleaned",
+      no_photo: "no photo", photo: "Photo", empty: "Nothing here yet", no_desc: "No description",
+      help_btn: "I’ll help clean",
+      helpers: "🤝 Helping to clean ({0}): {1}",
+      volunteer_title: "Help clean up", volunteer_label: "What name should we write down?", volunteer_ok: "I’ll help!",
+      enter_name: "Enter a name.", name_long: "Name must be 20 characters or fewer.",
+      dup_helper_t: "You’re already on the list", dup_helper: "You’ve already signed up to help at this spot.",
+      thanks_t: "Thanks for helping!", thanks: "{0}, you’re signed up to clean this spot. Bring gloves and a bag!",
+      cancel: "Cancel",
+      save_fail_t: "Out of space", save_fail: "Browser storage is full. Delete some old reports.",
+      no_access_t: "No access", no_access: "Open the page at an address that starts with https://",
+      geo_denied: "Access denied. Allow location for this site in your browser settings.",
+      geo_unavail: "Location unavailable. Turn on GPS.",
+      geo_timeout: "GPS couldn’t get a signal in time. Go somewhere open and try again.",
+      geo_fail: "Couldn’t detect your location",
+      no_geo_t: "No location",
+      need_geo_map: "Tap “Location” first.",
+      need_geo_send: "Tap “Location” first to mark the place.",
+      error_t: "Error", photo_fail: "Couldn’t open this photo. Choose another one.",
+      no_type_t: "No type", no_type: "Choose the trash type.",
+      sent_t: "Trash reported", sent_msg: "Report saved. Thanks for caring about cleanliness!",
+      no_rights_t: "No permission", no_rights: "Only an admin or the owner can do this.",
+      already_t: "Already cleaned", already: "This report is already marked as cleaned.",
+      cleaned_t: "Trash cleaned up", cleaned: "Thanks for making the city cleaner!",
+      confirm_del: "Delete this report?",
+      auth_fail: "Couldn’t save access settings.",
+      min_pass: "Password must be at least 4 characters.", pass_mismatch: "Passwords don’t match.",
+      setup_title: "Create the owner password", new_pass: "New password", repeat_pass: "Repeat password",
+      create: "Create", you_owner_t: "You’re the owner", you_owner: "You can now add admins.",
+      login_title: "Log in", who: "Who is logging in", password: "Password", enter: "Log in",
+      user_nf: "User not found.", bad_pass: "Wrong password.",
+      logged_t: "Logged in", logged: "You’re logged in as: {0}",
+      new_admin: "New admin", admin_name: "Admin name", add: "Add",
+      name_taken: "This name is taken.", admin_exists: "An admin with this name already exists.",
+      admin_added_t: "Admin added", admin_added: "{0} can now mark and delete reports.",
+      chpass_title: "Change owner password", cur_pass: "Current password",
+      repeat_new: "Repeat new password", change: "Change", cur_wrong: "Current password is wrong.",
+      done_t: "Done", pass_changed: "Owner password changed.",
+      trashmap_btn: "🗺️ Trash map", tm_title: "Trash map", tm_trash: "Trash", tm_cleaned: "Cleanup spots",
+      tm_empty: "No places with this status yet.", tm_close: "Close",
+      tm_nomap: "The map didn’t load. Check your internet.",
+      theme_light: "Light", theme_dark: "Dark",
+      banner_cap: "Together we make the city cleaner!",
+      pick_title: "Choose a place on the map", pick_hint: "Tap the map or drag the pin.",
+      my_loc: "Find me", pick_ok: "Select", pick_none: "Tap the map first to place a pin.",
+      map_fail_t: "No map", map_fail: "The map didn’t load. Check your internet. Using GPS instead."
+    },
+    kk: {
+      title: "Taza qala", guest: "Meyman", owner: "Iyesi", admin: "Admin",
+      role_guest: "Rol: Meyman", role_guest_noowner: "Rol: Meyman (iyesi jaratılmaǵan)",
+      login: "Kiriw", become_owner: "Iyesi bolıw", logout: "Shıǵıw",
+      admin_mgmt: "Adminlerdi basqarıw", add_admin: "Admin qosıw", owner_pass: "Paroldi ózgertiw",
+      no_admins: "Házirshe adminler joq.", "delete": "Óshiriw",
+      confirm_del_admin: "«{0}» adminin óshiresizbe?",
+      type_ph: "Shıǵındı túrin tańlań",
+      ty0: "Kóshedegi shıǵındı", ty1: "Tolıp ketken konteyner", ty2: "Parktegi kirli jay",
+      ty3: "Toqtawdaǵı shıǵındı", ty4: "Mektepdegi shıǵındı", ty5: "Balalar baqshasındaǵı shıǵındı", ty6: "Basqa",
+      desc_ph: "Táriyp", geo_btn: "Geolokaciya", map_btn: "Karta", gallery_btn: "Galereya",
+      geo_none: "Geolokaciya anıqlanbadı", geo_wait: "Anıqlanbaqta…",
+      geo_https: "Qáwipsiz mánzil (https://) kerek", geo_unsup: "Geolokaciya qollap-quwatlanbaydı",
+      m: "m",
+      photo_none: "Foto tańlanbadı", photo_sel: "Foto tańlandı: {0}", photo_alt: "Tańlanǵan foto",
+      send: "Jiberiw",
+      stats: "Jámi: {0}  |  Jiberildi: {1}  |  Tazalandı: {2}",
+      f_all: "Barlıǵı", st_sent: "Jiberildi", st_done: "Tazalandı",
+      no_photo: "foto joq", photo: "Foto", empty: "Házirshe bos", no_desc: "Táriyp joq",
+      help_btn: "Járdem beremen",
+      helpers: "🤝 Tazalawǵa járdemlesiwshiler ({0}): {1}",
+      volunteer_title: "Shıǵındını tazalawǵa járdem", volunteer_label: "Sizdi qanday jazıp qoyayıq?", volunteer_ok: "Járdem beremen!",
+      enter_name: "Atıńızdı kiritiń.", name_long: "At 20 belgiden uzın bolmawı kerek.",
+      dup_helper_t: "Siz dizimde barsız", dup_helper: "Siz bul jerde járdem beriwge jazılıp bolǵansız.",
+      thanks_t: "Járdemińiz ushın raxmet!", thanks: "{0}, siz bul jerdi tazalawǵa jazıldıńız. Qolǵap hám qap alıp keliń!",
+      cancel: "Biykar etiw",
+      save_fail_t: "Orın joq", save_fail: "Brauzer eslewi tolǵan. Eski xabarlardı óshiriń.",
+      no_access_t: "Ruqsat joq", no_access: "Betti https:// menen baslanatuǵın mánzil arqalı ashıń.",
+      geo_denied: "Ruqsat berilmedi. Brauzer sazlawlarında usı sayt ushın geolokaciyaǵa ruqsat beriń.",
+      geo_unavail: "Jaylasıw anıqlanbadı. GPS-ti qosıń.",
+      geo_timeout: "GPS signal tabıwǵa úlgermedi. Ashıq jerge shıǵıp, qayta urınıp kóriń.",
+      geo_fail: "Geolokaciyanı anıqlaw múmkin bolmadı",
+      no_geo_t: "Geolokaciya joq",
+      need_geo_map: "Aldın «Geolokaciya» túymesin basıń.",
+      need_geo_send: "Jerdi kórsetiw ushın aldın «Geolokaciya» túymesin basıń.",
+      error_t: "Qátelik", photo_fail: "Bul fotonı ashıw múmkin bolmadı. Basqasın tańlań.",
+      no_type_t: "Túri joq", no_type: "Shıǵındı túrin tańlań.",
+      sent_t: "Shıǵındı xabarlandı", sent_msg: "Xabar saqlandı. Tazalıqqa itibar bergenińiz ushın raxmet!",
+      no_rights_t: "Huqıq joq", no_rights: "Buny tek admin yamasa iyesi isley aladı.",
+      already_t: "Alleqashan tazalanǵan", already: "Bul xabar alleqashan tazalanǵan dep belgilengen.",
+      cleaned_t: "Shıǵındı tazalandı", cleaned: "Qala tazaraq bolǵanı ushın raxmet!",
+      confirm_del: "Tańlanǵan xabardı óshiresizbe?",
+      auth_fail: "Kiriw sazlawların saqlaw múmkin bolmadı.",
+      min_pass: "Parol kem degende 4 belgiden ibarat bolıwı kerek.", pass_mismatch: "Parollar sáykes kelmeydi.",
+      setup_title: "Iyesiniń parolin jaratıń", new_pass: "Jańa parol", repeat_pass: "Paroldi qaytalań",
+      create: "Jaratıw", you_owner_t: "Siz iyesisiz", you_owner: "Endi adminlerdi qosıwıńız múmkin.",
+      login_title: "Kiriw", who: "Kim kiredi", password: "Parol", enter: "Kiriw",
+      user_nf: "Paydalanıwshı tabılmadı.", bad_pass: "Parol qáte.",
+      logged_t: "Kirildi", logged: "Siz bılay kirdińiz: {0}",
+      new_admin: "Jańa admin", admin_name: "Adminniń atı", add: "Qosıw",
+      name_taken: "Bul at bánt.", admin_exists: "Bunday atlı admin bar.",
+      admin_added_t: "Admin qosıldı", admin_added: "{0} endi xabarlardı belgilep hám óshire aladı.",
+      chpass_title: "Iyesiniń parolin ózgertiw", cur_pass: "Házirgi parol",
+      repeat_new: "Jańa paroldi qaytalań", change: "Ózgertiw", cur_wrong: "Házirgi parol qáte.",
+      done_t: "Tayın", pass_changed: "Iyesiniń paroli ózgertildi.",
+      trashmap_btn: "🗺️ Shıǵındı kartası", tm_title: "Shıǵındı kartası", tm_trash: "Shıǵındı", tm_cleaned: "Tazalanǵan jerler",
+      tm_empty: "Házirshe bunday jerler joq.", tm_close: "Jabıw",
+      tm_nomap: "Karta júklenbedi. Internetti tekseriń.",
+      theme_light: "Jaqtı", theme_dark: "Qarańǵı",
+      banner_cap: "Birgelikte qalanı tazaraq etemiz!",
+      pick_title: "Jerdi kartadan tańlań", pick_hint: "Kartanı basıń yamasa belgini súyreń.",
+      my_loc: "Men qayerdemen", pick_ok: "Tańlaw", pick_none: "Aldın belgi qoyıw ushın kartanı basıń.",
+      map_fail_t: "Karta joq", map_fail: "Karta júklenbedi. Internetti tekseriń. GPS arqalı anıqlanadı."
+    }
+  };
+
+  // Выбранный язык запоминаем в браузере, чтобы после перезагрузки он остался.
+  var LANG_KEY = "chisty_gorod_lang";
+  var lang = "ru";
+  try {
+    var savedLang = localStorage.getItem(LANG_KEY);
+    if (savedLang && I18N[savedLang]) lang = savedLang;
+  } catch (e) {}
+
+  // t("ключ") возвращает текст на текущем языке. {0}, {1} заменяются на значения:
+  // t("stats", 5, 3, 2) подставит 5, 3 и 2 в строку со статистикой.
+  function t(key) {
+    var s = I18N[lang][key];
+    if (s === undefined) s = I18N.ru[key];
+    if (s === undefined) return key;
+    for (var i = 1; i < arguments.length; i++) {
+      s = s.split("{" + (i - 1) + "}").join(arguments[i]);
+    }
+    return s;
+  }
+  // В данных имена хранятся по-русски (Гость, Владелец), а на экране показываем перевод.
+  function nameLabel(n) {
+    if (n === "Гость") return t("guest");
+    if (n === "Владелец") return t("owner");
+    return n;
+  }
+  // Находит перевод типа мусора по его русскому названию.
+  function typeLabel(ru) {
+    var i = TYPES.indexOf(ru);
+    return i >= 0 ? t("ty" + i) : ru;
+  }
+
+
+  // ГЛАВНЫЕ ПЕРЕМЕННЫЕ:
+  //   reports   — список всех сообщений
+  //   geo       — выбранное место {lat, lon, acc}
+  //   photo     — выбранное фото (длинный текст data:image/jpeg...)
+  //   geoState / photoName — что показать в подписях под кнопками
+  var reports = load();
+  var geo = null;
+  var photo = "";
+  var photoName = "";
+  var geoState = "none";
+
+  function $(id) { return document.getElementById(id); }
+
+  // ---------- хранение (в браузере телефона)
+  // load читает сообщения из памяти браузера, save — записывает обратно.
+  // ВАЖНО: данные хранятся только в этом браузере на этом телефоне. Общего сервера нет.
+  function load() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; }
+    catch (e) { return []; }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(reports)); return true; }
+    catch (e) {
+      toast(t("save_fail_t"), t("save_fail"));
+      return false;
+    }
+  }
+
+  // ---------- уведомление
+  var toastTimer = null;
+  // Всплывающее уведомление сверху: заголовок + текст. Исчезает само.
+  function toast(title, text) {
+    var old = document.querySelector(".toast");
+    if (old) old.remove();
+    var el = document.createElement("div");
+    el.className = "toast";
+    var b = document.createElement("b");
+    b.textContent = title;
+    el.appendChild(b);
+    el.appendChild(document.createTextNode(text));
+    document.body.appendChild(el);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.remove(); }, 3800);
+  }
+
+  // ---------- форма
+  var typeSel = $("type");
+  // Заполняет выпадающий список типов мусора (вызывается при смене языка).
+  function buildTypes() {
+    var cur = typeSel.value;
+    typeSel.textContent = "";
+    var ph = document.createElement("option");
+    ph.value = ""; ph.textContent = t("type_ph");
+    typeSel.appendChild(ph);
+    TYPES.forEach(function (ru, i) {
+      var o = document.createElement("option");
+      o.value = ru; o.textContent = t("ty" + i);
+      typeSel.appendChild(o);
+    });
+    typeSel.value = cur;
+  }
+
+  // Координаты в виде текста, например: 41.31234, 69.27456
+  function fmtGeo(g) { return g.lat.toFixed(5) + ", " + g.lon.toFixed(5); }
+
+  // Пишет под кнопкой, что с местом: не выбрано / определяю / координаты.
+  function renderGeo() {
+    var keys = { none: "geo_none", wait: "geo_wait", https: "geo_https", unsup: "geo_unsup" };
+    $("geoText").textContent = (geoState === "ok" && geo)
+      ? fmtGeo(geo) + (geo.acc ? " (±" + geo.acc + " " + t("m") + ")" : "")
+      : t(keys[geoState] || "geo_none");
+  }
+  // Пишет под кнопкой, выбрано ли фото.
+  function renderPhoto() {
+    $("photoText").textContent = photoName ? t("photo_sel", photoName) : t("photo_none");
+    $("preview").alt = t("photo_alt");
+  }
+
+  // ---------- геолокация: карта, где можно выбрать место
+  // Определяет место по GPS телефона.
+  //   onOk   — что сделать при успехе (получит широту, долготу, точность)
+  //   silent — true: не показывать ошибки
+  //   onFail — что сделать, если место определить не удалось
+  // GPS работает только на защищённом адресе https://
+  function gps(onOk, silent, onFail) {
+    if (!window.isSecureContext || !navigator.geolocation) {
+      if (onFail) onFail();
+      if (!silent) toast(t("no_access_t"), window.isSecureContext ? t("geo_unsup") : t("no_access"));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      onOk(+pos.coords.latitude.toFixed(5), +pos.coords.longitude.toFixed(5), Math.round(pos.coords.accuracy));
+    }, function (err) {
+      if (onFail) onFail();
+      if (silent) return;
+      var msg = t("geo_fail");
+      if (err.code === 1) msg = t("geo_denied");
+      else if (err.code === 2) msg = t("geo_unavail");
+      else if (err.code === 3) msg = t("geo_timeout");
+      toast(t("no_geo_t"), msg);
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  }
+
+  // Открывает окно с картой (Leaflet + OpenStreetMap).
+  // Человек ставит метку нажатием или перетаскиванием и жмёт «Выбрать» —
+  // тогда место сохраняется в переменную geo. Если карта не загрузилась (нет интернета) — берём только GPS.
+  function openPicker() {
+    if (!window.L) {
+      // карта не загрузилась (нет интернета) — определяем только по GPS
+      toast(t("map_fail_t"), t("map_fail"));
+      gps(function (lat, lon, acc) {
+        geo = { lat: lat, lon: lon, acc: acc };
+        geoState = "ok"; renderGeo();
+      });
+      return;
+    }
+    var bg = el("div", "overlay");
+    var box = el("div", "pickbox");
+    box.appendChild(el("b", "", t("pick_title")));
+    var mapDiv = el("div", "pickmap");
+    box.appendChild(mapDiv);
+    var info = el("div", "note", t("pick_hint"));
+    box.appendChild(info);
+    var row = el("div", "row2");
+    row.style.marginTop = "0";
+    var bOk = el("button", "send", t("pick_ok"));
+    var bNo = el("button", "red", t("cancel"));
+    row.appendChild(bOk); row.appendChild(bNo);
+    box.appendChild(row);
+    bg.appendChild(box);
+    document.body.appendChild(bg);
+
+    var closed = false, touched = false, marker = null, circle = null;
+    var pick = geo ? { lat: geo.lat, lon: geo.lon, acc: geo.acc || null } : null;
+
+    var map = L.map(mapDiv);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 19, attribution: "Tiles © Esri — Sources: Esri, HERE, Garmin, OpenStreetMap contributors"
+    }).addTo(map);
+
+    function setPoint(lat, lon, acc) {
+      pick = { lat: +lat.toFixed(5), lon: +lon.toFixed(5), acc: acc || null };
+      // круг показывает, насколько точно GPS определил место
+      if (circle) { map.removeLayer(circle); circle = null; }
+      if (acc) circle = L.circle([lat, lon], { radius: acc, weight: 1 }).addTo(map);
+      if (marker) {
+        marker.setLatLng([lat, lon]);
+      } else {
+        marker = L.marker([lat, lon], { draggable: true }).addTo(map);
+        marker.on("dragend", function () {
+          var ll = marker.getLatLng();
+          touched = true;
+          setPoint(ll.lat, ll.lng, null);
+        });
+      }
+      showInfo();
+    }
+
+    // подпись под картой: координаты выбранной точки или подсказка
+    function showInfo() {
+      info.textContent = pick
+        ? fmtGeo(pick) + (pick.acc ? " (±" + pick.acc + " " + t("m") + ")" : "")
+        : t("pick_hint");
+    }
+
+    if (pick) {
+      map.setView([pick.lat, pick.lon], 17);
+      setPoint(pick.lat, pick.lon, pick.acc);
+    } else {
+      map.setView([41.3, 64.5], 5);
+      gps(function (lat, lon, acc) {
+        if (closed || touched) return;
+        setPoint(lat, lon, acc);
+        map.setView([lat, lon], 17);
+      }, true);
+    }
+
+    map.on("click", function (e) {
+      touched = true;
+      setPoint(e.latlng.lat, e.latlng.lng, null);
+    });
+    // КНОПКА «📍 Где я» ПРЯМО НА КАРТЕ (справа вверху): находит место, где сейчас открыт сайт,
+    // ставит туда метку, рисует круг точности и приближает карту.
+    function locate() {
+      info.textContent = t("geo_wait");
+      gps(function (lat, lon, acc) {
+        if (closed) return;
+        touched = true;
+        setPoint(lat, lon, acc);
+        map.setView([lat, lon], 17);
+      }, false, function () { if (!closed) showInfo(); });
+    }
+    var LocateControl = L.Control.extend({
+      options: { position: "topright" },
+      onAdd: function () {
+        var b = L.DomUtil.create("button", "locbtn");
+        b.type = "button";
+        b.textContent = "📍 " + t("my_loc");
+        L.DomEvent.disableClickPropagation(b);
+        L.DomEvent.on(b, "click", locate);
+        return b;
+      }
+    });
+    map.addControl(new LocateControl());
+    function close() { closed = true; map.remove(); bg.remove(); }
+    bNo.addEventListener("click", close);
+    bOk.addEventListener("click", function () {
+      if (!pick) { toast(t("no_geo_t"), t("pick_none")); return; }
+      geo = pick; geoState = "ok"; renderGeo();
+      close();
+    });
+    setTimeout(function () { if (!closed) map.invalidateSize(); }, 60);
+  }
+
+  $("geoBtn").addEventListener("click", openPicker);
+
+  // ---------- галерея
+  $("galleryBtn").addEventListener("click", function () { $("file").click(); });
+
+  // Уменьшает фото до MAX_SIDE пикселей и сжимает в JPEG.
+  // Без этого несколько фото с телефона забьют память браузера.
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * k);
+        c.height = Math.round(img.naturalHeight * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL("image/jpeg", 0.72));
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error("bad image"));
+      };
+      img.src = url;
+    });
+  }
+
+  // Когда человек выбрал фото из галереи — уменьшаем его и показываем превью.
+  $("file").addEventListener("change", function (e) {
+    var f = e.target.files[0];
+    if (!f) return;
+    shrink(f).then(function (data) {
+      photo = data;
+      photoName = f.name;
+      renderPhoto();
+      var pv = $("preview");
+      pv.src = data;
+      pv.style.display = "block";
+    }).catch(function () {
+      toast(t("error_t"), t("photo_fail"));
+    });
+    e.target.value = "";
+  });
+
+  // ---------- отправка
+  // КНОПКА «ОТПРАВИТЬ»: проверяет, что выбраны место и тип, собирает сообщение,
+  // добавляет в начало списка reports, сохраняет (save) и очищает форму.
+  $("sendBtn").addEventListener("click", function () {
+    if (!geo) { toast(t("no_geo_t"), t("need_geo_send")); return; }
+    if (!typeSel.value) { toast(t("no_type_t"), t("no_type")); return; }
+
+    var ids = reports.map(function (r) { return r.id; });
+    var report = {
+      id: Math.max.apply(null, [0].concat(ids)) + 1,
+      date: new Date().toLocaleString("ru-RU", {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit"
+      }),
+      lat: geo.lat, lon: geo.lon,
+      type: typeSel.value,
+      desc: $("desc").value.trim() || "Без описания",
+      photo: photo,
+      by: session.name,
+      status: "Отправлено"
+    };
+    reports.push(report);
+    if (!save()) { reports.pop(); return; }
+
+    geo = null; photo = "";
+    typeSel.value = ""; $("desc").value = "";
+    geoState = "none"; renderGeo();
+    photoName = ""; renderPhoto();
+    $("preview").style.display = "none";
+    render();
+    renderProfile();
+    toast(t("sent_t"), t("sent_msg"));
+  });
+
+  // ---------- список
+  // Короткая помощница: создаёт HTML-элемент с классом и текстом.
+  // el("div", "note", "Привет") даст <div class="note">Привет</div>
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  // Рисует одну карточку сообщения r: фото, тип, описание, дата, статус и кнопки.
+  function card(r) {
+    var c = el("div", "card");
+
+    var pic;
+    if (r.photo) {
+      pic = el("img", "thumb");
+      pic.src = r.photo; pic.alt = t("photo");
+      pic.addEventListener("click", function () { openPhoto(r.photo); });
+    } else {
+      pic = el("div", "thumb", t("no_photo"));
+    }
+    c.appendChild(pic);
+
+    var info = el("div", "info");
+    info.appendChild(el("b", "", typeLabel(r.type)));
+    info.appendChild(el("div", "", r.lat !== undefined ? fmtGeo(r) : ""));
+    info.appendChild(el("div", "desc", r.desc === "Без описания" ? t("no_desc") : r.desc));
+    var meta = el("div", "meta", r.date + " · " + nameLabel(r.by || "Гость") + "  ");
+    var done = r.status === "Убрано";
+    meta.appendChild(el("span", done ? "st-clean" : "st-sent", done ? t("st_done") : t("st_sent")));
+    info.appendChild(meta);
+    c.appendChild(info);
+
+    var helpers = r.helpers || [];
+    if (helpers.length) {
+      info.appendChild(el("div", "helpers", t("helpers", helpers.length, helpers.map(nameLabel).join(", "))));
+    }
+
+    var mod = canModerate();
+    if (mod || !done) {
+      var act = el("div", "act");
+      if (!done) {
+        var bh = el("button", "help", t("help_btn"));
+        bh.addEventListener("click", function () { volunteer(r.id); });
+        act.appendChild(bh);
+      }
+      if (mod) {
+        var b1 = el("button", "", t("st_done"));
+        b1.addEventListener("click", function () { markCleaned(r.id); });
+        var b2 = el("button", "red", t("delete"));
+        b2.addEventListener("click", function () { remove(r.id); });
+        act.appendChild(b1); act.appendChild(b2);
+      }
+      c.appendChild(act);
+    } else {
+      c.classList.add("noact");
+    }
+    return c;
+  }
+
+  // Перерисовывает весь список: считает статистику, применяет фильтр, создаёт карточки.
+  // Вызывается после любого изменения (новое сообщение, «Убрано», удаление, смена языка).
+  function render() {
+    var cleaned = reports.filter(function (r) { return r.status === "Убрано"; }).length;
+    var total = reports.length;
+    $("stats").textContent = t("stats", total, total - cleaned, cleaned);
+
+    var f = $("filter").value;
+    var list = $("list");
+    list.textContent = "";
+    var shown = 0;
+    reports.slice().reverse().forEach(function (r) {
+      if (f === "sent" && r.status !== "Отправлено") return;
+      if (f === "done" && r.status !== "Убрано") return;
+      list.appendChild(card(r));
+      shown++;
+    });
+    if (!shown) list.appendChild(el("div", "empty", t("empty")));
+  }
+
+  // Записывает человека в список «помогают убрать» у сообщения с номером id.
+  // Одно и то же имя дважды не добавляется.
+  function addHelper(id, name) {
+    var r = reports.filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    r.helpers = r.helpers || [];
+    var dup = r.helpers.some(function (n) { return n.toLowerCase() === name.toLowerCase(); });
+    if (dup) { toast(t("dup_helper_t"), t("dup_helper")); return; }
+    r.helpers.push(name);
+    save(); render();
+    toast(t("thanks_t"), t("thanks", nameLabel(name)));
+  }
+
+  // Кнопка «Помогу убрать»: гость вводит имя в окне, а вошедший админ/владелец записывается сам.
+  function volunteer(id) {
+    if (session.role !== "user") { addHelper(id, session.name); return; }
+    askForm(t("volunteer_title"), [
+      { id: "name", label: t("volunteer_label"), type: "text" }
+    ], t("volunteer_ok"), function (v) {
+      var n = v.name.trim();
+      if (!n) return t("enter_name");
+      if (n.length > 20) return t("name_long");
+      return "";
+    }).then(function (v) {
+      if (v) addHelper(id, v.name.trim());
+    });
+  }
+
+  // Отметить сообщение «Убрано» — могут только админ и владелец.
+  function markCleaned(id) {
+    if (!canModerate()) { toast(t("no_rights_t"), t("no_rights")); return; }
+    var r = reports.filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    if (r.status === "Убрано") {
+      toast(t("already_t"), t("already"));
+      return;
+    }
+    r.status = "Убрано";
+    save(); render(); renderProfile();
+    toast(t("cleaned_t"), t("cleaned"));
+  }
+
+  // Удалить сообщение — могут только админ и владелец, с подтверждением.
+  function remove(id) {
+    if (!canModerate()) { toast(t("no_rights_t"), t("no_rights")); return; }
+    if (!confirm(t("confirm_del"))) return;
+    reports = reports.filter(function (x) { return x.id !== id; });
+    save(); render(); renderProfile();
+  }
+
+  // Открывает фото на весь экран.
+  function openPhoto(src) {
+    var o = el("div", "overlay");
+    var img = el("img");
+    img.src = src; img.alt = t("photo");
+    o.appendChild(img);
+    o.addEventListener("click", function () { o.remove(); });
+    document.body.appendChild(o);
+  }
+
+  // ---------- КАРТА МУСОРА
+  // Большая карта со всеми сообщениями, у которых есть место (lat, lon).
+  //   🗑️ / оранжевая рамка — мусор ещё есть (статус «Отправлено»)
+  //   ✅ / зелёная рамка  — место убрано («места уборки»)
+  // Если у сообщения есть фото, метка — круглая миниатюра фото; нажми на метку — откроется карточка с фото.
+  // Сверху три кнопки-фильтра: Все / Мусор / Места уборки.
+  function openTrashMap() {
+    if (!window.L) { toast(t("map_fail_t"), t("tm_nomap")); return; }
+
+    var bg = el("div", "overlay");
+    var box = el("div", "tmbox");
+    box.appendChild(el("b", "", t("tm_title")));
+    var bar = el("div", "tmfilter");
+    var mapDiv = el("div", "tmmap");
+    var note = el("div", "note", "");
+    var closeBtn = el("button", "gray", t("tm_close"));
+    box.appendChild(bar); box.appendChild(mapDiv); box.appendChild(note); box.appendChild(closeBtn);
+    bg.appendChild(box);
+    document.body.appendChild(bg);
+
+    var map = L.map(mapDiv);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 19, attribution: "Tiles © Esri — Sources: Esri, HERE, Garmin, OpenStreetMap contributors"
+    }).addTo(map);
+    var layer = L.layerGroup().addTo(map);
+    var mode = "all", fitted = false;
+
+    // берём только сообщения, у которых есть координаты
+    var withGeo = reports.filter(function (r) {
+      return typeof r.lat === "number" && typeof r.lon === "number";
+    });
+    function isDone(r) { return r.status === "Убрано"; }
+
+    // карточка, которая открывается при нажатии на метку
+    function popupFor(r) {
+      var d = el("div", "tmpop");
+      if (r.photo) {
+        var im = el("img", "");
+        im.src = r.photo; im.alt = t("photo");
+        im.addEventListener("click", function () { openPhoto(r.photo); });
+        d.appendChild(im);
+      }
+      d.appendChild(el("b", "", typeLabel(r.type)));
+      d.appendChild(el("div", "", r.desc === "Без описания" ? t("no_desc") : r.desc));
+      d.appendChild(el("div", "", r.date + " · " + nameLabel(r.by || "Гость")));
+      d.appendChild(el("div", "", isDone(r) ? "✅ " + t("st_done") : "🗑️ " + t("st_sent")));
+      var h = r.helpers || [];
+      if (h.length) d.appendChild(el("div", "", t("helpers", h.length, h.map(nameLabel).join(", "))));
+      return d;
+    }
+
+    // рисуем метки по выбранному фильтру
+    function draw() {
+      layer.clearLayers();
+      var pts = [];
+      withGeo.forEach(function (r) {
+        var done = isDone(r);
+        if (mode === "trash" && done) return;
+        if (mode === "clean" && !done) return;
+        var pin = el("div", done ? "pin clean" : "pin", r.photo ? "" : (done ? "✅" : "🗑️"));
+        if (r.photo) pin.style.backgroundImage = 'url("' + r.photo + '")';
+        var m = L.marker([r.lat, r.lon], {
+          icon: L.divIcon({ html: pin, className: "", iconSize: [42, 42], iconAnchor: [21, 21], popupAnchor: [0, -18] })
+        });
+        m.bindPopup(popupFor(r));
+        layer.addLayer(m);
+        pts.push([r.lat, r.lon]);
+      });
+      note.textContent = pts.length ? "" : t("tm_empty");
+      if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 17 });
+      else if (!fitted) map.setView([41.3, 64.5], 5);
+      fitted = true;
+    }
+
+    // кнопки-фильтры с количеством
+    var nTrash = withGeo.filter(function (r) { return !isDone(r); }).length;
+    var nClean = withGeo.length - nTrash;
+    [["all", t("f_all"), withGeo.length], ["trash", t("tm_trash"), nTrash], ["clean", t("tm_cleaned"), nClean]]
+      .forEach(function (f) {
+        var b = el("button", f[0] === mode ? "on" : "", f[1] + " (" + f[2] + ")");
+        b.type = "button";
+        b.addEventListener("click", function () {
+          mode = f[0];
+          Array.prototype.forEach.call(bar.children, function (x) { x.className = ""; });
+          b.className = "on";
+          draw();
+        });
+        bar.appendChild(b);
+      });
+
+    closeBtn.addEventListener("click", function () { map.remove(); bg.remove(); });
+    draw();
+    setTimeout(function () { map.invalidateSize(); }, 60);
+  }
+
+  $("trashMapBtn").addEventListener("click", openTrashMap);
+
+  // ---------- роли: гость, админ, владелец
+  // РОЛИ:
+  //   Гость    — может отправлять сообщения и записываться помогать
+  //   Админ    — ещё отмечает «Убрано» и удаляет
+  //   Владелец — ещё добавляет и удаляет админов
+  // Пароли хранятся не открыто, а как «хэш» — необратимый отпечаток пароля.
+  var AUTH_KEY = "chisty_gorod_auth";
+  var SESS_KEY = "chisty_gorod_session";
+  var OWNER_NAME = "Владелец";
+  // Стартовые данные владельца: «соль» и хэш пароля (самого пароля здесь нет).
+  var DEFAULT_OWNER = { salt: "8e43f214191bdcf6", hash: "42d048bcaaccbb1402c8bf119b474209a96355abdfc1679db4b8edb03cf99ba1" };
+  var auth = loadAuth();
+  var session = loadSession();
+  var PROFILE_KEY = "chisty_gorod_profile_name";
+  var profileName = "";
+  try { profileName = localStorage.getItem(PROFILE_KEY) || ""; } catch (e) {}
+
+  function loadAuth() {
+    var a = null;
+    try { a = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) {}
+    if (!a || !Array.isArray(a.admins)) a = { admins: [], users: [] };
+    if (!Array.isArray(a.users)) a.users = [];
+    if (a.v !== 2) {
+      // владелец уже создан заранее; админы, если были, сохраняются
+      a.v = 2;
+      a.owner = { salt: DEFAULT_OWNER.salt, hash: DEFAULT_OWNER.hash };
+      try { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); } catch (e) {}
+    }
+    return a;
+  }
+  function saveAuth() {
+    try { localStorage.setItem(AUTH_KEY, JSON.stringify(auth)); return true; }
+    catch (e) { toast(t("error_t"), t("auth_fail")); return false; }
+  }
+  function loadSession() {
+    try {
+      var s = JSON.parse(sessionStorage.getItem(SESS_KEY));
+      if (s && s.role) return s;
+    } catch (e) {}
+    return { role: "user", name: "Гость" };
+  }
+  function saveSession() {
+    try { sessionStorage.setItem(SESS_KEY, JSON.stringify(session)); } catch (e) {}
+  }
+
+  function hex(buf) {
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+      return ("0" + b.toString(16)).slice(-2);
+    }).join("");
+  }
+  function randSalt() {
+    var a = new Uint8Array(8);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+    else for (var i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
+    return hex(a);
+  }
+  // Превращает пароль + «соль» в хэш (SHA-256). При входе сравниваем хэши, а не пароли.
+  function hashPass(pass, salt) {
+    var data = salt + ":" + pass;
+    if (window.crypto && crypto.subtle) {
+      return crypto.subtle.digest("SHA-256", new TextEncoder().encode(data)).then(hex);
+    }
+    return Promise.resolve(sha256js(unescape(encodeURIComponent(data))));
+  }
+
+  // SHA-256 на чистом JS (если в браузере нет crypto.subtle)
+  // Запасной SHA-256 на чистом JS — на случай, когда браузер не даёт встроенное шифрование (например, на http://).
+  function sha256js(ascii) {
+    function rr(v, a) { return (v >>> a) | (v << (32 - a)); }
+    var maxWord = Math.pow(2, 32), result = "", words = [], i, j;
+    var bitLen = ascii.length * 8;
+    var hash = [], k = [], primeCounter = 0, isComposite = {};
+    for (var cand = 2; primeCounter < 64; cand++) {
+      if (!isComposite[cand]) {
+        for (i = 0; i < 313; i += cand) isComposite[i] = cand;
+        hash[primeCounter] = (Math.pow(cand, 0.5) * maxWord) | 0;
+        k[primeCounter++] = (Math.pow(cand, 1 / 3) * maxWord) | 0;
+      }
+    }
+    ascii += "\x80";
+    while (ascii.length % 64 - 56) ascii += "\x00";
+    for (i = 0; i < ascii.length; i++) {
+      j = ascii.charCodeAt(i);
+      words[i >> 2] |= j << ((3 - i) % 4) * 8;
+    }
+    words[words.length] = (bitLen / maxWord) | 0;
+    words[words.length] = bitLen;
+    for (j = 0; j < words.length;) {
+      var w = words.slice(j, j += 16), oldHash = hash;
+      hash = hash.slice(0, 8);
+      for (i = 0; i < 64; i++) {
+        var w15 = w[i - 15], w2 = w[i - 2], a = hash[0], e = hash[4];
+        var t1 = hash[7] + (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) +
+          ((e & hash[5]) ^ (~e & hash[6])) + k[i] +
+          (w[i] = (i < 16) ? w[i] : (w[i - 16] + (rr(w15, 7) ^ rr(w15, 18) ^ (w15 >>> 3)) +
+            w[i - 7] + (rr(w2, 17) ^ rr(w2, 19) ^ (w2 >>> 10))) | 0);
+        var t2 = (rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) +
+          ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+        hash = [(t1 + t2) | 0].concat(hash);
+        hash[4] = (hash[4] + t1) | 0;
+      }
+      for (i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+    }
+    for (i = 0; i < 8; i++) {
+      for (j = 3; j + 1; j--) {
+        var b = (hash[i] >> (j * 8)) & 255;
+        result += ((b < 16) ? 0 : "") + b.toString(16);
+      }
+    }
+    return result;
+  }
+
+  // true, если сейчас вошёл админ или владелец.
+  function canModerate() {
+    if (session.role === "owner") return !!auth.owner;
+    if (session.role === "admin") {
+      return auth.admins.some(function (a) { return a.name === session.name; });
+    }
+    return false;
+  }
+
+  // универсальное окно с полями
+  // Универсальное окно с полями (имя, пароль, список).
+  // validate(v) возвращает текст ошибки или "" если всё хорошо.
+  // Возвращает Promise: результат придёт, когда человек нажмёт кнопку.
+  function askForm(title, fields, okText, validate) {
+    return new Promise(function (resolve) {
+      var bg = el("div", "overlay");
+      // Окно входа/регистрации должно быть выше стартового затемнения.
+      bg.style.zIndex = "120";
+      var box = el("div", "modal");
+      box.appendChild(el("h3", "", title));
+      var inputs = {};
+      fields.forEach(function (f) {
+        if (f.label) box.appendChild(el("label", "", f.label));
+        var inp;
+        if (f.type === "select") {
+          inp = el("select");
+          f.options.forEach(function (name) {
+            var o = el("option", "", f.labelFn ? f.labelFn(name) : name);
+            o.value = name;
+            inp.appendChild(o);
+          });
+        } else {
+          inp = el("input");
+          inp.type = f.type || "text";
+          inp.autocomplete = "off";
+        }
+        inputs[f.id] = inp;
+        box.appendChild(inp);
+      });
+      var err = el("div", "err");
+      box.appendChild(err);
+      var row = el("div", "row2");
+      var ok = el("button", "", okText || "OK");
+      var cancel = el("button", "gray", t("cancel"));
+      function close(v) { bg.remove(); resolve(v); }
+      cancel.addEventListener("click", function () { close(null); });
+      ok.addEventListener("click", function () {
+        var v = {};
+        Object.keys(inputs).forEach(function (k) { v[k] = inputs[k].value; });
+        Promise.resolve(validate ? validate(v) : "").then(function (msg) {
+          if (msg) { err.textContent = msg; return; }
+          close(v);
+        });
+      });
+      row.appendChild(ok); row.appendChild(cancel);
+      box.appendChild(row);
+      bg.appendChild(box);
+      document.body.appendChild(bg);
+      var first = box.querySelector("input,select");
+      if (first) first.focus();
+    });
+  }
+
+  function checkNewPass(v) {
+    if (v.pass.length < 4) return t("min_pass");
+    if (v.pass !== v.pass2) return t("pass_mismatch");
+    return "";
+  }
+
+  function setupOwner() {
+    return askForm(t("setup_title"), [
+      { id: "pass", label: t("new_pass"), type: "password" },
+      { id: "pass2", label: t("repeat_pass"), type: "password" }
+    ], t("create"), checkNewPass).then(function (v) {
+      if (!v) return;
+      var salt = randSalt();
+      return hashPass(v.pass, salt).then(function (h) {
+        auth.owner = { salt: salt, hash: h };
+        if (!saveAuth()) return;
+        session = { role: "owner", name: OWNER_NAME };
+        saveSession(); applyRole();
+        toast(t("you_owner_t"), t("you_owner"));
+      });
+    });
+  }
+
+  // Вход для обычных пользователей, админов и владельца.
+  function login() {
+    var names = auth.users.map(function (u) { return u.name; }).concat([OWNER_NAME], auth.admins.map(function (a) { return a.name; }));
+    if (!names.length) { toast("Нет аккаунтов", "Сначала зарегистрируйся."); return; }
+    return askForm("Вход в Чистый город", [
+      { id: "who", label: "Аккаунт", type: "select", options: names, labelFn: nameLabel },
+      { id: "pass", label: "Пароль", type: "password" }
+    ], "Войти", function (v) {
+      var rec = v.who === OWNER_NAME ? auth.owner
+        : auth.admins.filter(function (a) { return a.name === v.who; })[0]
+          || auth.users.filter(function (u) { return u.name.toLowerCase() === v.who.toLowerCase(); })[0];
+      if (!rec) return "Пользователь не найден.";
+      return hashPass(v.pass, rec.salt).then(function (h) { return h === rec.hash ? "" : "Неверный пароль."; });
+    }).then(function (v) {
+      if (!v) return;
+      if (v.who === OWNER_NAME) session = { role: "owner", name: OWNER_NAME };
+      else if (auth.admins.some(function (a) { return a.name === v.who; })) session = { role: "admin", name: v.who };
+      else { session = { role: "user", name: v.who }; profileName = v.who; try { localStorage.setItem(PROFILE_KEY, profileName); } catch (e) {} }
+      saveSession(); applyRole();
+      closeWelcomeGate();
+      toast("Вход выполнен", "Ты вошёл как: " + session.name);
+    });
+  }
+
+  function logout() {
+    session = { role: "user", name: "Гость" };
+    saveSession(); applyRole();
+  }
+
+  $("loginBtn").addEventListener("click", function () {
+    if (session.role !== "user") { logout(); return; }
+    if (!auth.owner) setupOwner(); else login();
+  });
+
+  // ---------- РЕГИСТРАЦИЯ И ОТДЕЛЬНОЕ ОКНО ПРОФИЛЯ
+  function renderProfile() {
+    var name = session.name || "Гость";
+    var mine = reports.filter(function (r) { return r.by === name; });
+    var cleaned = mine.filter(function (r) { return r.status === "Убрано"; }).length;
+    var helped = reports.filter(function (r) { return Array.isArray(r.helpers) && r.helpers.some(function (n) { return String(n).toLowerCase() === name.toLowerCase(); }); }).length;
+    return { name: name, mine: mine, cleaned: cleaned, helped: helped };
+  }
+
+  function openProfile() {
+    var data = renderProfile();
+    var bg = el("div", "overlay");
+    bg.style.zIndex = "115";
+    var box = el("div", "modal profile-modal");
+    box.appendChild(el("h3", "", "Личный кабинет"));
+
+    var avatar = el("div", "profile-avatar-big", "👤");
+    avatar.title = "Нажми, чтобы установить или изменить аватар";
+    avatar.style.cursor = "pointer";
+    var avatarKey = "chisty_gorod_avatar_" + (session.name || "guest");
+    var savedAvatar = "";
+    try { savedAvatar = localStorage.getItem(avatarKey) || ""; } catch (e) {}
+    if (savedAvatar) {
+      avatar.textContent = "";
+      avatar.style.backgroundImage = 'url("' + savedAvatar + '")';
+      avatar.style.backgroundSize = "cover";
+      avatar.style.backgroundPosition = "center";
+    }
+    var avatarInput = document.createElement("input");
+    avatarInput.type = "file";
+    avatarInput.accept = "image/*";
+    avatarInput.hidden = true;
+    avatarInput.addEventListener("change", function () {
+      var file = avatarInput.files && avatarInput.files[0];
+      if (!file) return;
+      if (!/^image\//.test(file.type)) { toast("Фото профиля", "Выбери изображение."); return; }
+      if (file.size > 3 * 1024 * 1024) { toast("Фото слишком большое", "Выбери файл до 3 МБ."); return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          localStorage.setItem(avatarKey, String(reader.result));
+          avatar.textContent = "";
+          avatar.style.backgroundImage = 'url("' + reader.result + '")';
+          avatar.style.backgroundSize = "cover";
+          avatar.style.backgroundPosition = "center";
+          toast("Фото профиля", "Аватар обновлён.");
+        } catch (e) { toast("Не удалось сохранить", "Освободи место в памяти браузера и попробуй ещё раз."); }
+      };
+      reader.readAsDataURL(file);
+    });
+    avatar.addEventListener("click", function () { avatarInput.click(); });
+    box.appendChild(avatar);
+    box.appendChild(el("div", "avatar-picker-hint", "Нажми на круг, чтобы выбрать фото из галереи"));
+    var chooseAvatarBtn = el("button", "gray", savedAvatar ? "Изменить аватар" : "＋ Установить аватар");
+    chooseAvatarBtn.addEventListener("click", function () { avatarInput.click(); });
+    box.appendChild(chooseAvatarBtn);
+    box.appendChild(avatarInput);
+    box.appendChild(el("div", "profile-account", data.name));
+    box.appendChild(el("div", "note", session.role === "owner" ? "Владелец сайта" : session.role === "admin" ? "Администратор" : "Пользователь"));
+
+    var metrics = el("div", "profile-metrics");
+    [[data.mine.length, "Мои фото"], [data.cleaned, "Убрано"], [data.helped, "Помог другим"]].forEach(function (v) {
+      var m = el("div", "profile-metric");
+      m.appendChild(el("b", "", String(v[0])));
+      m.appendChild(document.createTextNode(v[1]));
+      metrics.appendChild(m);
+    });
+    box.appendChild(metrics);
+
+    var details = el("div", "panel profile-grid");
+    details.appendChild(el("b", "", "Мой профиль"));
+    details.appendChild(el("div", "note", "Имя пользователя: " + data.name));
+    details.appendChild(el("div", "note", "Статус: " + (session.name === "Гость" ? "Гость" : "Активный пользователь")));
+    details.appendChild(el("div", "note", "Роль: " + (session.role === "owner" ? "Владелец" : session.role === "admin" ? "Администратор" : "Пользователь")));
+    box.appendChild(details);
+
+    box.appendChild(el("b", "", "Мои последние публикации"));
+    var list = el("div", "note", "");
+    if (!data.mine.length) {
+      list.textContent = "Пока нет публикаций. Отправь первую фотографию мусора!";
+    } else {
+      data.mine.slice().reverse().slice(0, 8).forEach(function (r) {
+        list.appendChild(el("div", "admin-row", "📷 " + typeLabel(r.type) + " — " + r.date + " — " + (r.status === "Убрано" ? "✅ Убрано" : "🕒 Отправлено")));
+      });
+    }
+    box.appendChild(list);
+
+    if (session.role === "user" && session.name !== "Гость") {
+      var actions = el("div", "profile-actions");
+      var edit = el("button", "", "Изменить имя");
+      edit.addEventListener("click", function () {
+        askForm("Изменить профиль", [{id:"name",label:"Новое имя пользователя",type:"text"}], "Сохранить", function(v) {
+          var n = v.name.trim();
+          if (!n) return "Введи имя.";
+          if (n.length > 20) return "Максимум 20 символов.";
+          if (auth.users.some(function(u) { return u.name.toLowerCase() === n.toLowerCase() && u.name.toLowerCase() !== session.name.toLowerCase(); })) return "Это имя уже занято.";
+          return "";
+        }).then(function(v) {
+          if (!v) return;
+          var old = session.name;
+          var u = auth.users.filter(function(x) { return x.name === old; })[0];
+          if (u) u.name = v.name.trim();
+          session.name = v.name.trim();
+          profileName = session.name;
+          try { localStorage.setItem(PROFILE_KEY, profileName); } catch (e) {}
+          saveAuth(); saveSession(); bg.remove(); applyRole(); openProfile();
+        });
+      });
+      actions.appendChild(edit);
+
+      var changePass = el("button", "gray", "Сменить пароль");
+      changePass.addEventListener("click", function () {
+        askForm("Сменить пароль", [
+          {id:"pass",label:"Новый пароль (минимум 4 символа)",type:"password"},
+          {id:"pass2",label:"Повтори новый пароль",type:"password"}
+        ], "Сохранить пароль", function(v) {
+          if (v.pass.length < 4) return "Пароль должен быть не короче 4 символов.";
+          if (v.pass !== v.pass2) return "Пароли не совпадают.";
+          return "";
+        }).then(function(v) {
+          if (!v) return;
+          var u = auth.users.filter(function(x) { return x.name === session.name; })[0];
+          if (!u) return;
+          var salt = randSalt();
+          hashPass(v.pass, salt).then(function(hash) {
+            u.salt = salt; u.hash = hash; saveAuth();
+            toast("Пароль изменён", "Новый пароль сохранён.");
+          });
+        });
+      });
+      actions.appendChild(changePass);
+      box.appendChild(actions);
+    }
+
+    var close = el("button", "gray", "Закрыть");
+    close.addEventListener("click", function() { bg.remove(); });
+    box.appendChild(close);
+    bg.appendChild(box);
+    bg.addEventListener("click", function(e) { if (e.target === bg) bg.remove(); });
+    document.body.appendChild(bg);
+  }
+
+  // Стартовое окно: новый посетитель сначала выбирает вход или регистрацию.
+  var welcomeGate = null;
+  function closeWelcomeGate() {
+    if (session && session.name !== "Гость" && welcomeGate) { welcomeGate.remove(); welcomeGate = null; }
+  }
+  function showWelcomeGate() {
+    if (session.name !== "Гость") return;
+    if (welcomeGate) welcomeGate.remove();
+    welcomeGate = el("div", "overlay");
+    welcomeGate.style.zIndex = "100";
+    var box = el("div", "modal welcome-box");
+    box.appendChild(el("div", "welcome-logo", "🌿"));
+    box.appendChild(el("h2", "", "Чистый город"));
+    box.appendChild(el("p", "", "Добро пожаловать! Войдите или создайте аккаунт, чтобы продолжить."));
+    var loginChoice = el("button", "", "Войти в аккаунт");
+    loginChoice.addEventListener("click", function () {
+      if (!auth.owner && auth.users.length === 0 && auth.admins.length === 0) {
+        toast("Аккаунтов пока нет", "Сначала нажми «Регистрация».");
+        return;
+      }
+      login();
+    });
+    var registerChoice = el("button", "", "Создать аккаунт / Регистрация");
+    registerChoice.addEventListener("click", function () { registerUser(); });
+    box.appendChild(loginChoice);
+    box.appendChild(registerChoice);
+    box.appendChild(el("p", "", "После входа откроется основной сайт. Профиль будет доступен отдельно."));
+    welcomeGate.appendChild(box);
+    document.body.appendChild(welcomeGate);
+  }
+
+  function registerUser() {
+    if (session.role !== "user" || session.name !== "Гость") {
+      toast("Регистрация", "Сначала выйди из текущего аккаунта."); return;
+    }
+    askForm("Регистрация пользователя", [
+      {id:"name",label:"Имя пользователя",type:"text"},
+      {id:"pass",label:"Пароль (минимум 4 символа)",type:"password"},
+      {id:"pass2",label:"Повтори пароль",type:"password"}
+    ], "Создать аккаунт", function(v){
+      var n=v.name.trim();
+      if(!n) return "Введи имя пользователя.";
+      if(n.length>20) return "Имя должно быть не длиннее 20 символов.";
+      if(v.pass.length<4) return "Пароль должен быть не короче 4 символов.";
+      if(v.pass!==v.pass2) return "Пароли не совпадают.";
+      if(n.toLowerCase()===OWNER_NAME.toLowerCase() || auth.users.some(function(u){return u.name.toLowerCase()===n.toLowerCase();}) || auth.admins.some(function(a){return a.name.toLowerCase()===n.toLowerCase();})) return "Это имя уже занято.";
+      return "";
+    }).then(function(v){
+      if(!v)return;
+      var n=v.name.trim(), salt=randSalt();
+      return hashPass(v.pass,salt).then(function(hash){
+        auth.users.push({name:n,salt:salt,hash:hash});
+        if(!saveAuth()) { auth.users.pop(); return; }
+        session={role:"user",name:n}; profileName=n;
+        try{localStorage.setItem(PROFILE_KEY,n);}catch(e){}
+        saveSession(); applyRole(); closeWelcomeGate(); toast("Регистрация завершена","Аккаунт создан. Добро пожаловать, "+n+"!");
+      });
+    });
+  }
+  $("registerBtn").addEventListener("click", registerUser);
+  $("profileBtn").addEventListener("click", openProfile);
+
+  // управление админами (только владелец)
+  function openAdminDashboard() {
+    if (!canModerate()) {
+      toast("Нет доступа", "Панель доступна только администраторам.");
+      return;
+    }
+    var bg = el("div", "overlay");
+    bg.style.zIndex = "118";
+    var box = el("div", "modal admin-dashboard");
+    box.appendChild(el("h3", "", "🛡️ Панель администратора"));
+    box.appendChild(el("div", "note", "Управление публикациями и пользователями сайта"));
+
+    var pending = reports.filter(function(r) { return r.status !== "Убрано"; }).length;
+    var cleanedCount = reports.filter(function(r) { return r.status === "Убрано"; }).length;
+    var stats = el("div", "admin-dash-stats");
+    [[reports.length, "Всего публикаций"], [pending, "Ожидают уборки"], [cleanedCount, "Убрано"]].forEach(function(v) {
+      var item = el("div", "admin-dash-stat");
+      item.appendChild(el("b", "", String(v[0])));
+      item.appendChild(document.createTextNode(v[1]));
+      stats.appendChild(item);
+    });
+    box.appendChild(stats);
+
+    var usersTitle = el("div", "admin-dash-section");
+    usersTitle.appendChild(el("b", "", "👥 Пользователи"));
+    box.appendChild(usersTitle);
+    var usersList = el("div", "admin-dash-list");
+    if (!auth.users.length) usersList.appendChild(el("div", "note", "Пока нет зарегистрированных пользователей."));
+    auth.users.forEach(function(u) {
+      var row = el("div", "admin-dash-item");
+      row.appendChild(el("span", "", "👤 " + u.name));
+      row.appendChild(el("span", "note", "Пользователь"));
+      usersList.appendChild(row);
+    });
+    auth.admins.forEach(function(a) {
+      var row = el("div", "admin-dash-item");
+      row.appendChild(el("span", "", "🛡️ " + a.name));
+      row.appendChild(el("span", "note", "Администратор"));
+      usersList.appendChild(row);
+    });
+    if (auth.owner) {
+      var rowOwner = el("div", "admin-dash-item");
+      rowOwner.appendChild(el("span", "", "⭐ " + OWNER_NAME));
+      rowOwner.appendChild(el("span", "note", "Владелец"));
+      usersList.appendChild(rowOwner);
+    }
+    box.appendChild(usersList);
+
+    var postsTitle = el("div", "admin-dash-section");
+    postsTitle.appendChild(el("b", "", "📷 Последние публикации"));
+    box.appendChild(postsTitle);
+    var postsList = el("div", "admin-dash-list");
+    if (!reports.length) postsList.appendChild(el("div", "note", "Публикаций пока нет."));
+    reports.slice().reverse().slice(0, 30).forEach(function(r) {
+      var row = el("div", "admin-dash-item");
+      if (r.photo) {
+        var img = el("img");
+        img.src = r.photo;
+        img.alt = "Фото публикации";
+        row.appendChild(img);
+      }
+      var info = el("div", "admin-dash-info");
+      info.appendChild(el("b", "", typeLabel(r.type)));
+      info.appendChild(el("div", "note", (r.desc || "Без описания") + " · " + (r.by || "Гость")));
+      info.appendChild(el("div", "note", r.date + " · " + (r.status || "Отправлено")));
+      row.appendChild(info);
+      var actions = el("div", "admin-dash-actions");
+      if (r.status !== "Убрано") {
+        var doneBtn = el("button", "", "Отметить убранным");
+        doneBtn.addEventListener("click", function() {
+          markCleaned(r.id);
+          bg.remove();
+          openAdminDashboard();
+        });
+        actions.appendChild(doneBtn);
+      }
+      var delBtn = el("button", "red", "Удалить");
+      delBtn.addEventListener("click", function() {
+        remove(r.id);
+        bg.remove();
+        openAdminDashboard();
+      });
+      actions.appendChild(delBtn);
+      row.appendChild(actions);
+      postsList.appendChild(row);
+    });
+    box.appendChild(postsList);
+
+    if (session.role === "owner") {
+      var adminTitle = el("div", "admin-dash-section");
+      adminTitle.appendChild(el("b", "", "⚙️ Управление администраторами"));
+      box.appendChild(adminTitle);
+      var adminList = el("div", "admin-dash-list");
+      if (!auth.admins.length) adminList.appendChild(el("div", "note", "Администраторов пока нет."));
+      auth.admins.forEach(function(a) {
+        var row = el("div", "admin-dash-item");
+        row.appendChild(el("span", "", "🛡️ " + a.name));
+        var del = el("button", "red", "Удалить");
+        del.addEventListener("click", function() {
+          if (!confirm("Удалить администратора «" + a.name + "»?")) return;
+          auth.admins = auth.admins.filter(function(x) { return x.name !== a.name; });
+          saveAuth();
+          bg.remove();
+          openAdminDashboard();
+          renderAdmins();
+        });
+        row.appendChild(del);
+        adminList.appendChild(row);
+      });
+      box.appendChild(adminList);
+      var add = el("button", "", "＋ Добавить администратора");
+      add.addEventListener("click", function() {
+        bg.remove();
+        $("addAdminBtn").click();
+      });
+      box.appendChild(add);
+    }
+
+    var close = el("button", "gray", "Закрыть");
+    close.addEventListener("click", function() { bg.remove(); });
+    box.appendChild(close);
+    bg.appendChild(box);
+    bg.addEventListener("click", function(e) { if (e.target === bg) bg.remove(); });
+    document.body.appendChild(bg);
+  }
+
+  $("adminDashboardBtn").addEventListener("click", openAdminDashboard);
+
+  function renderAdmins() {
+    var panel = $("adminPanel");
+    if (session.role !== "owner") { panel.style.display = "none"; return; }
+    panel.style.display = "block";
+    var list = $("adminList");
+    list.textContent = "";
+    if (!auth.admins.length) list.appendChild(el("div", "note", t("no_admins")));
+    auth.admins.forEach(function (a) {
+      var row = el("div", "admin-row");
+      row.appendChild(el("span", "", a.name));
+      var del = el("button", "red", t("delete"));
+      del.addEventListener("click", function () {
+        if (!confirm(t("confirm_del_admin", a.name))) return;
+        auth.admins = auth.admins.filter(function (x) { return x.name !== a.name; });
+        saveAuth(); renderAdmins();
+      });
+      row.appendChild(del);
+      list.appendChild(row);
+    });
+  }
+
+  $("addAdminBtn").addEventListener("click", function () {
+    if (session.role !== "owner") return;
+    askForm(t("new_admin"), [
+      { id: "name", label: t("admin_name"), type: "text" },
+      { id: "pass", label: t("password"), type: "password" },
+      { id: "pass2", label: t("repeat_pass"), type: "password" }
+    ], t("add"), function (v) {
+      var name = v.name.trim();
+      if (!name) return t("enter_name");
+      if (name.length > 20) return t("name_long");
+      if (name.toLowerCase() === OWNER_NAME.toLowerCase()) return t("name_taken");
+      var taken = auth.admins.some(function (a) { return a.name.toLowerCase() === name.toLowerCase(); });
+      if (taken) return t("admin_exists");
+      return checkNewPass(v);
+    }).then(function (v) {
+      if (!v) return;
+      var salt = randSalt();
+      return hashPass(v.pass, salt).then(function (h) {
+        auth.admins.push({ name: v.name.trim(), salt: salt, hash: h });
+        if (!saveAuth()) return;
+        renderAdmins();
+        toast(t("admin_added_t"), t("admin_added", v.name.trim()));
+      });
+    });
+  });
+
+  $("ownerPassBtn").addEventListener("click", function () {
+    if (session.role !== "owner") return;
+    askForm(t("chpass_title"), [
+      { id: "old", label: t("cur_pass"), type: "password" },
+      { id: "pass", label: t("new_pass"), type: "password" },
+      { id: "pass2", label: t("repeat_new"), type: "password" }
+    ], t("change"), function (v) {
+      return hashPass(v.old, auth.owner.salt).then(function (h) {
+        if (h !== auth.owner.hash) return t("cur_wrong");
+        return checkNewPass(v);
+      });
+    }).then(function (v) {
+      if (!v) return;
+      var salt = randSalt();
+      return hashPass(v.pass, salt).then(function (h) {
+        auth.owner = { salt: salt, hash: h };
+        if (saveAuth()) toast(t("done_t"), t("pass_changed"));
+      });
+    });
+  });
+
+  // Обновляет всё, что зависит от роли: надпись, кнопку входа, панель админов, кнопки на карточках.
+  function applyRole() {
+    var text;
+    if (session.role === "owner") text = t("owner");
+    else if (session.role === "admin") text = t("admin") + ": " + session.name;
+    else text = auth.owner ? t("role_guest") : t("role_guest_noowner");
+    $("roleText").textContent = text;
+    $("loginBtn").textContent = session.role === "user"
+      ? (auth.owner ? t("login") : t("become_owner")) : t("logout");
+    $("profileBtn").textContent = "Профиль";
+    $("adminDashboardBtn").style.display = canModerate() ? "block" : "none";
+    $("registerBtn").style.display = session.role === "user" && session.name === "Гость" ? "block" : "none";
+    render();
+    renderAdmins();
+    renderProfile();
+  }
+
+  // сессия действует, только если такой пользователь ещё существует
+  if (session.role === "owner" && !auth.owner) session = { role: "user", name: "Гость" };
+  if (session.role === "admin" && !canModerate()) session = { role: "user", name: "Гость" };
+  if (session.role === "user" && session.name !== "Гость" && !auth.users.some(function(u){return u.name === session.name;})) session = { role: "user", name: "Гость" };
+
+  $("filter").addEventListener("change", render);
+
+  // ТЕМА: theme — "light" или "dark". Выбор запоминается в браузере (THEME_KEY).
+  // applyTheme ставит data-theme у <html> — CSS сам меняет цвета — и пишет на кнопке, во что переключит.
+  var THEME_KEY = "chisty_gorod_theme";
+  var theme = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", theme);
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute("content", theme === "dark" ? "#25663F" : "#2E8B57");
+    $("themeBtn").textContent = theme === "dark" ? "☀️ " + t("theme_light") : "🌙 " + t("theme_dark");
+  }
+
+  $("themeBtn").addEventListener("click", function () {
+    theme = theme === "dark" ? "light" : "dark";
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    applyTheme();
+  });
+
+  function buildFilter() {
+    var f = $("filter");
+    var cur = f.value || "all";
+    f.textContent = "";
+    [["all", "f_all"], ["sent", "st_sent"], ["done", "st_done"]].forEach(function (p) {
+      var o = document.createElement("option");
+      o.value = p[0]; o.textContent = t(p[1]);
+      f.appendChild(o);
+    });
+    f.value = cur;
+  }
+
+  // Применяет выбранный язык ко всему сайту: подставляет переводы в HTML и перерисовывает.
+  function applyLang() {
+    document.documentElement.lang = lang === "kk" ? "kaa" : lang;
+    document.title = t("title");
+    applyTheme();
+    document.querySelectorAll("[data-i]").forEach(function (n) {
+      n.textContent = t(n.getAttribute("data-i"));
+    });
+    document.querySelectorAll("[data-ph]").forEach(function (n) {
+      n.placeholder = t(n.getAttribute("data-ph"));
+    });
+    document.querySelectorAll("#langbar button[data-lang]").forEach(function (b) {
+      b.className = b.getAttribute("data-lang") === lang ? "on" : "";
+    });
+    buildTypes(); buildFilter(); renderGeo(); renderPhoto();
+    applyRole();
+  }
+
+  document.querySelectorAll("#langbar button[data-lang]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      lang = b.getAttribute("data-lang");
+      try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+      applyLang();
+    });
+  });
+
+  // ЗАПУСК: показываем сайт на выбранном языке (внутри вызывается applyRole → render).
+  applyLang();
+  // Если посетитель ещё не вошёл, показываем окно авторизации сразу при открытии сайта.
+  showWelcomeGate();
+})();
+</script>
+</body>
+</html>
